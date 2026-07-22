@@ -1,91 +1,97 @@
-# Assembly view / sheet creation for Dynamo (Revit 2023)
+# Assembly view / sheet creation for Dynamo (Revit 2023, CPython3)
 # Original by Julien Benoit @jbenoit44 - http://aecuandme.wordpress.com/
 #
-# NOTE: The old ProtoGeometry / RevitNodes ImportExtensions lines were removed.
-# This script does not use any DesignScript geometry or .ToDSType()/.ToRevitType()
-# extension methods, and clr.ImportExtensions() is what triggered the Revit 2023
-# warning: "It is illegal to reflect on the custom attributes of a Type loaded via
-# ReflectionOnlyGetType ... use CustomAttributeData instead."
+# Removed the ProtoGeometry / RevitNodes ImportExtensions imports: this script
+# uses only the raw Revit API + the UnwrapElement built-in, and under CPython3
+# those clr.ImportExtensions() calls throw the "ReflectionOnlyGetType" error
+# and halt the node (OUT = null).
 #
-# Inputs (18 total, IN[0]..IN[17]) - add ports with the + button:
-#   IN[0]  : list of assembly instances
-#   IN[1]  : 3D Orthographic
-#   IN[2]  : Detail Section - HorizontalDetail
-#   IN[3]  : Detail Section - ElevationTop
-#   IN[4]  : Detail Section - ElevationBottom
-#   IN[5]  : Detail Section - ElevationLeft
-#   IN[6]  : Detail Section - ElevationRight
-#   IN[7]  : Detail Section - ElevationFront
-#   IN[8]  : Detail Section - ElevationBack
-#   IN[9]  : Part List
-#   IN[10] : Detail Section - DetailSectionA
-#   IN[11] : Detail Section - DetailSectionB
-#   IN[12] : Material Takeoff
-#   IN[13] : Part List
-#   IN[14] : Part List
-#   IN[15] : Part List
-#   IN[16] : Create sheet? (True/1 to place created views on a new sheet)
-#   IN[17] : Titleblock type (only required when IN[16] is on)
+# IMPORTANT - fixed-length output:
+#   For every assembly, `views` ALWAYS has 15 slots (index 0..14), one per
+#   IN[1]..IN[15]. A slot holds the created view, or None if its toggle is off
+#   (or if creation failed for that assembly, e.g. an assembly with no rebar).
+#   This keeps the index of each view type STABLE no matter which toggles are on,
+#   so downstream groups that pick by List.GetItemAtIndex stay correct.
+#
+#   Index -> view type (point each downstream group at its slot):
+#     0  IN[1]  3D Orthographic
+#     1  IN[2]  Detail Section - HorizontalDetail (Plan)
+#     2  IN[3]  Detail Section - ElevationTop
+#     3  IN[4]  Detail Section - ElevationBottom
+#     4  IN[5]  Detail Section - ElevationLeft
+#     5  IN[6]  Detail Section - ElevationRight
+#     6  IN[7]  Detail Section - ElevationFront
+#     7  IN[8]  Detail Section - ElevationBack
+#     8  IN[9]  Part List
+#     9  IN[10] Detail Section - DetailSectionA
+#     10 IN[11] Detail Section - DetailSectionB
+#     11 IN[12] Material (Concrete) Takeoff
+#     12 IN[13] Embed List   (single-category schedule)
+#     13 IN[14] Part List
+#     14 IN[15] Rebar List   (single-category schedule)
+#
+# Inputs: IN[0] = list of assembly instances, IN[1]..IN[15] = view toggles,
+#         IN[16] = create sheet?, IN[17] = titleblock type (single).
 
 import clr
 
-# Import DocumentManager and TransactionManager
 clr.AddReference("RevitServices")
 from RevitServices.Persistence import DocumentManager
 from RevitServices.Transactions import TransactionManager
 
-# Import RevitAPI
 clr.AddReference("RevitAPI")
 from Autodesk.Revit.DB import *
 
-from System.Collections.Generic import List
-
 doc = DocumentManager.Instance.CurrentDBDocument
 
-# Collect the assembly element ids
-elt = []
-for i in IN[0]:
-    elt.append(UnwrapElement(i).Id)
+# ---- Category ids for the single-category schedules -------------------------
+# Change OST_StructConnections if your embeds live in a different category
+# (e.g. OST_GenericModel, or the category of your embed family).
+rebar_cat = ElementId(BuiltInCategory.OST_Rebar)
+embed_cat = ElementId(BuiltInCategory.OST_StructConnections)
+# -----------------------------------------------------------------------------
 
-collection = List[ElementId](elt)
+# IN[0] = list of assembly instances -> element ids
+elt = [UnwrapElement(i).Id for i in IN[0]]
+
+Orient = AssemblyDetailViewOrientation
+
+
+def make(flag, fn):
+    """Return fn() when the toggle is truthy, else None. A per-assembly
+    failure (e.g. no rebar in this assembly) yields None instead of killing
+    the whole node, so the fixed-length contract always holds."""
+    if not flag:
+        return None
+    try:
+        return fn()
+    except Exception:
+        return None
+
+
 viewlist = []
 sheetlist = []
 
-# Start Transaction
 TransactionManager.Instance.EnsureInTransaction(doc)
 
 for a in elt:
-    views = []
-    if IN[1]:
-        views.append(AssemblyViewUtils.Create3DOrthographic(doc, a))
-    if IN[2]:
-        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.HorizontalDetail))
-    if IN[3]:
-        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.ElevationTop))
-    if IN[4]:
-        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.ElevationBottom))
-    if IN[5]:
-        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.ElevationLeft))
-    if IN[6]:
-        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.ElevationRight))
-    if IN[7]:
-        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.ElevationFront))
-    if IN[8]:
-        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.ElevationBack))
-    if IN[9]:
-        views.append(AssemblyViewUtils.CreatePartList(doc, a))
-    if IN[10]:
-        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.DetailSectionA))
-    if IN[11]:
-        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.DetailSectionB))
-    if IN[12]:
-        views.append(AssemblyViewUtils.CreateMaterialTakeoff(doc, a))
-    if IN[13]:
-        views.append(AssemblyViewUtils.CreatePartList(doc, a))
-    if IN[14]:
-        views.append(AssemblyViewUtils.CreatePartList(doc, a))
-    if IN[15]:
-        views.append(AssemblyViewUtils.CreatePartList(doc, a))
+    views = [
+        make(IN[1],  lambda: AssemblyViewUtils.Create3DOrthographic(doc, a)),
+        make(IN[2],  lambda: AssemblyViewUtils.CreateDetailSection(doc, a, Orient.HorizontalDetail)),
+        make(IN[3],  lambda: AssemblyViewUtils.CreateDetailSection(doc, a, Orient.ElevationTop)),
+        make(IN[4],  lambda: AssemblyViewUtils.CreateDetailSection(doc, a, Orient.ElevationBottom)),
+        make(IN[5],  lambda: AssemblyViewUtils.CreateDetailSection(doc, a, Orient.ElevationLeft)),
+        make(IN[6],  lambda: AssemblyViewUtils.CreateDetailSection(doc, a, Orient.ElevationRight)),
+        make(IN[7],  lambda: AssemblyViewUtils.CreateDetailSection(doc, a, Orient.ElevationFront)),
+        make(IN[8],  lambda: AssemblyViewUtils.CreateDetailSection(doc, a, Orient.ElevationBack)),
+        make(IN[9],  lambda: AssemblyViewUtils.CreatePartList(doc, a)),
+        make(IN[10], lambda: AssemblyViewUtils.CreateDetailSection(doc, a, Orient.DetailSectionA)),
+        make(IN[11], lambda: AssemblyViewUtils.CreateDetailSection(doc, a, Orient.DetailSectionB)),
+        make(IN[12], lambda: AssemblyViewUtils.CreateMaterialTakeoff(doc, a)),
+        make(IN[13], lambda: AssemblyViewUtils.CreateSingleCategorySchedule(doc, a, embed_cat)),
+        make(IN[14], lambda: AssemblyViewUtils.CreatePartList(doc, a)),
+        make(IN[15], lambda: AssemblyViewUtils.CreateSingleCategorySchedule(doc, a, rebar_cat)),
+    ]
 
     viewlist.append(views)
 
@@ -93,6 +99,8 @@ for a in elt:
         tb = UnwrapElement(IN[17]).Id
         sh = AssemblyViewUtils.CreateSheet(doc, a, tb)
         for v in views:
+            if v is None:
+                continue
             if Viewport.CanAddViewToSheet(doc, sh.Id, v.Id):
                 Viewport.Create(doc, sh.Id, v.Id, XYZ(0, 0, 0))
             else:
@@ -101,7 +109,6 @@ for a in elt:
 
 doc.Regenerate()
 
-# End Transaction
 TransactionManager.Instance.TransactionTaskDone()
 
 OUT = viewlist, sheetlist
