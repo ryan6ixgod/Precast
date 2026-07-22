@@ -1,103 +1,107 @@
-#python nodes in dynamo 1.0
-#proposed by Julien Benoit @jbenoit44 
-#http://aecuandme.wordpress.com/
+# Assembly view / sheet creation for Dynamo (Revit 2023)
+# Original by Julien Benoit @jbenoit44 - http://aecuandme.wordpress.com/
+#
+# NOTE: The old ProtoGeometry / RevitNodes ImportExtensions lines were removed.
+# This script does not use any DesignScript geometry or .ToDSType()/.ToRevitType()
+# extension methods, and clr.ImportExtensions() is what triggered the Revit 2023
+# warning: "It is illegal to reflect on the custom attributes of a Type loaded via
+# ReflectionOnlyGetType ... use CustomAttributeData instead."
+#
+# Inputs (18 total, IN[0]..IN[17]) - add ports with the + button:
+#   IN[0]  : list of assembly instances
+#   IN[1]  : 3D Orthographic
+#   IN[2]  : Detail Section - HorizontalDetail
+#   IN[3]  : Detail Section - ElevationTop
+#   IN[4]  : Detail Section - ElevationBottom
+#   IN[5]  : Detail Section - ElevationLeft
+#   IN[6]  : Detail Section - ElevationRight
+#   IN[7]  : Detail Section - ElevationFront
+#   IN[8]  : Detail Section - ElevationBack
+#   IN[9]  : Part List
+#   IN[10] : Detail Section - DetailSectionA
+#   IN[11] : Detail Section - DetailSectionB
+#   IN[12] : Material Takeoff
+#   IN[13] : Part List
+#   IN[14] : Part List
+#   IN[15] : Part List
+#   IN[16] : Create sheet? (True/1 to place created views on a new sheet)
+#   IN[17] : Titleblock type (only required when IN[16] is on)
+
 import clr
-clr.AddReference('ProtoGeometry')
-from Autodesk.DesignScript.Geometry import *
-# Import ToDSType(bool) extension method
-clr.AddReference("RevitNodes")
-import Revit
-clr.ImportExtensions(Revit.Elements)
-# Import geometry conversion extension methods
-clr.ImportExtensions(Revit.GeometryConversion)
+
 # Import DocumentManager and TransactionManager
 clr.AddReference("RevitServices")
-import RevitServices
 from RevitServices.Persistence import DocumentManager
 from RevitServices.Transactions import TransactionManager
-from System.Collections.Generic import *
+
 # Import RevitAPI
 clr.AddReference("RevitAPI")
-import Autodesk
 from Autodesk.Revit.DB import *
 
-doc = DocumentManager.Instance.CurrentDBDocument
-uiapp = DocumentManager.Instance.CurrentUIApplication
-app = uiapp.Application
-uidoc=DocumentManager.Instance.CurrentUIApplication.ActiveUIDocument
+from System.Collections.Generic import List
 
+doc = DocumentManager.Instance.CurrentDBDocument
+
+# Collect the assembly element ids
 elt = []
 for i in IN[0]:
-        elt.append(UnwrapElement(i).Id)
-        
-tb=UnwrapElement(IN[17]).Id
-        
-catid=doc.GetElement(elt[0]).Category.Id
-        
-collection=List[ElementId](elt)
-viewlist=[]
-schedlist=[]
-sheetlist=[]
+    elt.append(UnwrapElement(i).Id)
+
+collection = List[ElementId](elt)
+viewlist = []
+sheetlist = []
+
 # Start Transaction
 TransactionManager.Instance.EnsureInTransaction(doc)
+
 for a in elt:
-        views=[]
-        if IN[1] == 1:
-                v=AssemblyViewUtils.Create3DOrthographic(doc,a)
-                views.append(v)
-        if IN[2] == 1:  
-                ds2=AssemblyViewUtils.CreateDetailSection(doc,a,AssemblyDetailViewOrientation.HorizontalDetail)
-                views.append(ds2)
-        if IN[3] == 1:  
-                ds3=AssemblyViewUtils.CreateDetailSection(doc,a,AssemblyDetailViewOrientation.ElevationTop)
-                views.append(ds3)
-        if IN[4] == 1:  
-                ds4=AssemblyViewUtils.CreateDetailSection(doc,a,AssemblyDetailViewOrientation.ElevationBottom)
-                views.append(ds4)
-        if IN[5] == 1:  
-                ds5=AssemblyViewUtils.CreateDetailSection(doc,a,AssemblyDetailViewOrientation.ElevationLeft)
-                views.append(ds5)
-        if IN[6] == 1:  
-                ds6=AssemblyViewUtils.CreateDetailSection(doc,a,AssemblyDetailViewOrientation.ElevationRight)
-                views.append(ds6)
-        if IN[7] == 1:  
-                ds7=AssemblyViewUtils.CreateDetailSection(doc,a,AssemblyDetailViewOrientation.ElevationFront)
-                views.append(ds7)
-        if IN[8] == 1:  
-                ds8=AssemblyViewUtils.CreateDetailSection(doc,a,AssemblyDetailViewOrientation.ElevationBack)
-                views.append(ds8)
-        if IN[9] == 1:  
-                ds9=AssemblyViewUtils.CreatePartList(doc,a)
-                views.append(ds9)
-        if IN[10] == 1: 
-                ds10=AssemblyViewUtils.CreateDetailSection(doc,a,AssemblyDetailViewOrientation.DetailSectionA)
-                views.append(ds10)
-        if IN[11] == 1: 
-                ds11=AssemblyViewUtils.CreateDetailSection(doc,a,AssemblyDetailViewOrientation.DetailSectionB)
-                views.append(ds11)
-        if IN[12] == 1: 
-                ds12=AssemblyViewUtils.CreateMaterialTakeoff(doc,a)
-                views.append(ds12)
-        if IN[13] == 1: 
-                ds13=AssemblyViewUtils.CreatePartList(doc,a)
-                views.append(ds13)
-        if IN[14] == 1: 
-                ds14=AssemblyViewUtils.CreatePartList(doc,a)
-                views.append(ds14)
-        if IN[15] == 1: 
-                ds15=AssemblyViewUtils.CreatePartList(doc,a)
-                views.append(ds15)
-        viewlist.append(views)
-        if IN[16] == 1:
-                sh=AssemblyViewUtils.CreateSheet(doc,a,tb)
-                for v in views:
-                        if Viewport.CanAddViewToSheet(doc,sh.Id,v.Id) == 1:
-                                Viewport.Create(doc,sh.Id,v.Id,XYZ(0,0,0))
-                        else:
-                                ScheduleSheetInstance.Create(doc,sh.Id,v.Id,XYZ(0,0,0))
-                sheetlist.append(sh)
+    views = []
+    if IN[1]:
+        views.append(AssemblyViewUtils.Create3DOrthographic(doc, a))
+    if IN[2]:
+        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.HorizontalDetail))
+    if IN[3]:
+        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.ElevationTop))
+    if IN[4]:
+        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.ElevationBottom))
+    if IN[5]:
+        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.ElevationLeft))
+    if IN[6]:
+        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.ElevationRight))
+    if IN[7]:
+        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.ElevationFront))
+    if IN[8]:
+        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.ElevationBack))
+    if IN[9]:
+        views.append(AssemblyViewUtils.CreatePartList(doc, a))
+    if IN[10]:
+        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.DetailSectionA))
+    if IN[11]:
+        views.append(AssemblyViewUtils.CreateDetailSection(doc, a, AssemblyDetailViewOrientation.DetailSectionB))
+    if IN[12]:
+        views.append(AssemblyViewUtils.CreateMaterialTakeoff(doc, a))
+    if IN[13]:
+        views.append(AssemblyViewUtils.CreatePartList(doc, a))
+    if IN[14]:
+        views.append(AssemblyViewUtils.CreatePartList(doc, a))
+    if IN[15]:
+        views.append(AssemblyViewUtils.CreatePartList(doc, a))
+
+    viewlist.append(views)
+
+    if IN[16]:
+        tb = UnwrapElement(IN[17]).Id
+        sh = AssemblyViewUtils.CreateSheet(doc, a, tb)
+        for v in views:
+            if Viewport.CanAddViewToSheet(doc, sh.Id, v.Id):
+                Viewport.Create(doc, sh.Id, v.Id, XYZ(0, 0, 0))
+            else:
+                ScheduleSheetInstance.Create(doc, sh.Id, v.Id, XYZ(0, 0, 0))
+        sheetlist.append(sh)
+
 doc.Regenerate()
+
 # End Transaction
 TransactionManager.Instance.TransactionTaskDone()
 
-OUT=viewlist,sheetlist
+OUT = viewlist, sheetlist
