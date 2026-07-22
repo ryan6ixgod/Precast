@@ -40,7 +40,18 @@ from RevitServices.Persistence import DocumentManager
 from RevitServices.Transactions import TransactionManager
 
 clr.AddReference("RevitAPI")
-from Autodesk.Revit.DB import *
+# Import only the specific types we use. A wildcard `import *` forces CPython3
+# (pythonnet) to reflect over every type in the RevitAPI assembly, which is what
+# triggers the "illegal to reflect ... ReflectionOnlyGetType" warning.
+from Autodesk.Revit.DB import (
+    ElementId,
+    XYZ,
+    BuiltInCategory,
+    AssemblyViewUtils,
+    AssemblyDetailViewOrientation,
+    Viewport,
+    ScheduleSheetInstance,
+)
 
 doc = DocumentManager.Instance.CurrentDBDocument
 
